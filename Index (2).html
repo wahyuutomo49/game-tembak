@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PENJAGA TAMAN - Game Interaktif Kelas 4 SD</title>
+
+  <!-- Google Fonts: Fredoka & Nunito for clear, child-friendly reading -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@700;800;900&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- MediaPipe Hands via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    :root {
+      --font-display: 'Fredoka', 'Nunito', sans-serif;
+      --font-body: 'Nunito', 'Fredoka', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font-body);
+      background: linear-gradient(180deg, #7dd3fc 0%, #bae6fd 48%, #dcfce7 100%);
+    }
+
+    h1, h2, h3, .font-display {
+      font-family: var(--font-display);
+    }
+
+    #garden-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    .btn-tactile {
+      transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.14s ease, filter 0.14s ease;
+    }
+
+    .btn-tactile:hover {
+      transform: translateY(-2px) scale(1.02);
+      filter: brightness(1.03);
+    }
+
+    .btn-tactile:active {
+      transform: translateY(3px) scale(0.98);
+    }
+
+    @keyframes floatSoft {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+
+    @keyframes modalPop {
+      0% { opacity: 0; transform: scale(0.88) translateY(12px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    @keyframes pulseRing {
+      0% { transform: scale(0.92); opacity: 0.9; }
+      70% { transform: scale(1.25); opacity: 0; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+
+    .animate-float-soft {
+      animation: floatSoft 3s ease-in-out infinite;
+    }
+
+    .animate-modal-pop {
+      animation: modalPop 0.26s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    .pinch-active-dot {
+      animation: pulseRing 1.1s infinite;
+    }
+
+    #cam-video {
+      transform: scaleX(-1);
+    }
+
+    #cam-landmarks {
+      transform: scaleX(-1);
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(21, 128, 61, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Main 2D Fantasy Garden Canvas -->
+  <canvas id="garden-canvas" aria-label="Area permainan Penjaga Taman"></canvas>
+
+  <!-- =======================================================================
+       TOP HUD: SCORE, TIMER, STATUS FEEDBACK & CONTROLS
+       ======================================================================= -->
+  <header class="fixed top-0 left-0 right-0 z-20 pointer-events-none p-2 sm:p-4">
+    <div class="max-w-6xl mx-auto flex flex-col gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <!-- Score & 45s Timer Pill -->
+        <div class="pointer-events-auto flex items-center gap-3 sm:gap-4 bg-white/95 backdrop-blur-md border-3 border-emerald-300 rounded-2xl px-3.5 py-2 sm:px-5 sm:py-2.5 shadow-[0_6px_0_rgba(21,128,61,0.2)]">
+          <div class="flex items-center gap-2">
+            <span class="text-2xl sm:text-3xl" aria-hidden="true">🌟</span>
+            <div class="leading-none">
+              <div class="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-emerald-700">Skor</div>
+              <div id="hud-score" class="font-display text-xl sm:text-3xl font-bold text-slate-900">0</div>
+            </div>
+          </div>
+
+          <div class="h-8 w-0.5 bg-emerald-100"></div>
+
+          <div class="flex items-center gap-2">
+            <span class="text-2xl sm:text-3xl" aria-hidden="true">⏱️</span>
+            <div class="leading-none">
+              <div class="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-sky-700">Waktu</div>
+              <div id="hud-timer" class="font-display text-xl sm:text-3xl font-bold text-slate-900">45d</div>
+            </div>
+          </div>
+
+          <div class="hidden sm:block h-8 w-0.5 bg-emerald-100"></div>
+
+          <div class="hidden sm:flex items-center gap-2">
+            <span class="text-2xl" aria-hidden="true">🎈</span>
+            <div class="leading-none">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-amber-700">Sampah Ditandai</div>
+              <div id="hud-marked" class="font-display text-2xl font-bold text-slate-900">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Controls: Camera Gesture, Sound Mute/Unmute, Menu -->
+        <div class="pointer-events-auto flex items-center gap-2">
+          <button
+            id="btn-cam-toggle"
+            type="button"
+            class="btn-tactile flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-white font-extrabold text-xs sm:text-sm px-3.5 py-2.5 rounded-2xl border-2 border-emerald-200 shadow-[0_4px_0_#15803d]"
+            title="Aktifkan atau matikan kontrol telunjuk & pinch kamera"
+          >
+            <span id="cam-toggle-icon" aria-hidden="true">☝️</span>
+            <span id="cam-toggle-label">Kamera Tangan</span>
+          </button>
+
+          <button
+            id="btn-sound-toggle"
+            type="button"
+            class="btn-tactile flex items-center gap-1.5 bg-white/95 hover:bg-amber-50 text-slate-900 font-extrabold text-xs sm:text-sm px-3.5 py-2.5 rounded-2xl border-2 border-amber-300 shadow-[0_4px_0_rgba(217,119,6,0.22)]"
+            aria-label="Matikan atau nyalakan suara"
+            title="Suara (Mute / Unmute)"
+          >
+            <span id="sound-toggle-icon" class="text-lg leading-none" aria-hidden="true">🔊</span>
+            <span id="sound-toggle-label" class="hidden sm:inline">Suara On</span>
+          </button>
+
+          <button
+            id="btn-menu"
+            type="button"
+            class="btn-tactile flex items-center justify-center bg-white/95 hover:bg-sky-50 text-slate-900 font-extrabold text-base sm:text-lg w-10 h-10 sm:w-11 sm:h-11 rounded-2xl border-2 border-sky-200 shadow-[0_4px_0_rgba(14,116,144,0.2)]"
+            aria-label="Kembali ke panduan"
+            title="Panduan & Mulai Ulang"
+          >
+            <span aria-hidden="true">🏠</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Friendly Instruction & Live Feedback Banner -->
+      <div class="mx-auto w-full max-w-2xl">
+        <div
+          id="status-banner"
+          class="pointer-events-auto bg-white/95 backdrop-blur-md border-3 border-amber-300 rounded-2xl px-4 py-2 sm:px-6 sm:py-2.5 shadow-[0_5px_0_rgba(217,119,6,0.22)] text-center"
+        >
+          <p id="status-message" class="text-sm sm:text-base md:text-lg font-extrabold text-slate-800 leading-snug">
+            Arahkan telunjuk ke balon/ikon sampah di dekat burung, lalu satukan jempol &amp; telunjuk (pinch) untuk menandainya! (+10)
+          </p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- =======================================================================
+       BOTTOM-LEFT GESTURE & CAMERA PREVIEW WIDGET
+       ======================================================================= -->
+  <aside class="fixed bottom-2 left-2 sm:bottom-4 sm:left-4 z-20 pointer-events-auto max-w-[235px] sm:max-w-[275px]">
+    <div class="bg-white/95 backdrop-blur-md border-2 border-emerald-300 rounded-2xl p-2.5 shadow-[0_6px_0_rgba(21,128,61,0.2)]">
+      <div class="flex items-center justify-between gap-2 mb-1.5">
+        <span class="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+          <span class="relative flex h-2.5 w-2.5">
+            <span id="pinch-pulse" class="hidden pinch-active-dot absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+            <span id="gesture-status-dot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-sky-500"></span>
+          </span>
+          <span id="gesture-status-label">Mode Mouse / Sentuh</span>
+        </span>
+        <span id="pinch-pill" class="text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
+          Siap Bidik
+        </span>
+      </div>
+
+      <!-- Compact Camera Preview with Hand Landmarks -->
+      <div
+        id="cam-preview-box"
+        class="hidden relative w-full h-24 sm:h-28 rounded-xl overflow-hidden bg-slate-900 border-2 border-emerald-300 mb-1.5"
+      >
+        <video id="cam-video" class="w-full h-full object-cover" playsinline muted></video>
+        <canvas id="cam-landmarks" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+        <div
+          id="cam-caption"
+          class="absolute bottom-1 left-1 right-1 bg-slate-900/75 text-white text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-lg text-center"
+        >
+          Angkat tangan • Cubit = Tandai
+        </div>
+      </div>
+
+      <p id="gesture-helper-text" class="text-[11px] sm:text-xs font-bold text-slate-600 leading-snug">
+        Gerakkan mouse/jari untuk membidik, lalu klik/tap (atau tahan sebentar) untuk menandai sampah.
+      </p>
+    </div>
+  </aside>
+
+  <!-- =======================================================================
+       START / GRADE 4 GUIDE OVERLAY
+       ======================================================================= -->
+  <div
+    id="start-modal"
+    class="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-6 bg-emerald-950/45 backdrop-blur-sm"
+  >
+    <div class="animate-modal-pop custom-scroll max-h-[92vh] overflow-y-auto w-full max-w-2xl bg-white rounded-[2rem] border-4 border-emerald-400 p-5 sm:p-8 shadow-[0_14px_0_rgba(21,128,61,0.32)] text-slate-900">
+      <div class="text-center">
+        <div class="inline-flex items-center gap-2 bg-emerald-100 text-emerald-800 border-2 border-emerald-300 font-extrabold text-xs sm:text-sm px-4 py-1 rounded-full mb-2">
+          <span>🐦</span>
+          <span>TAMAN FANTASI • PANDUAN KELAS 4 SD • 45 DETIK</span>
+        </div>
+        <h1 class="font-display text-3xl sm:text-5xl font-bold text-emerald-700 leading-tight">
+          PENJAGA TAMAN
+        </h1>
+        <p class="mt-2 text-sm sm:text-base md:text-lg font-bold text-slate-600 max-w-xl mx-auto">
+          Bantu burung-burung di taman fantasi agar tetap aman! Tandai balon &amp; ikon sampah di dekat burung, dan jangan lukai burungnya ya.
+        </p>
+      </div>
+
+      <!-- Clear Grade 4 Rules Cards -->
+      <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm font-bold">
+        <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-3.5">
+          <div class="font-display text-base sm:text-lg font-bold text-emerald-800 flex items-center gap-2">
+            <span>🎈🗑️</span>
+            <span>Target Sampah (+10)</span>
+          </div>
+          <p class="text-slate-700 mt-1">
+            Arahkan retikel ke balon/ikon sampah (plastik, kaleng, kertas, botol, atau balon sampah) dekat burung, lalu lakukan <strong>pinch</strong> atau <strong>klik/tap</strong> untuk menandainya!
+          </p>
+        </div>
+
+        <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-3.5">
+          <div class="font-display text-base sm:text-lg font-bold text-amber-800 flex items-center gap-2">
+            <span>🦋🍃🌸</span>
+            <span>Bukan Sampah (0 Poin)</span>
+          </div>
+          <p class="text-slate-700 mt-1">
+            Kupu-kupu, daun, bunga, atau bintang taman bernilai <strong>0 poin</strong>. Burung-burung lucu adalah teman taman yang harus dijaga!
+          </p>
+        </div>
+      </div>
+
+      <!-- Controls Summary -->
+      <div class="mt-3.5 bg-sky-50 border-2 border-sky-200 rounded-2xl p-3.5 text-xs sm:text-sm font-bold text-slate-700">
+        <div class="font-extrabold text-sky-900 mb-1">🖐️ Cara Mengontrol Retikel:</div>
+        <ul class="space-y-1 text-slate-700">
+          <li>• <strong>Gerakan Tangan (Kamera):</strong> Arahkan ujung <strong>telunjuk</strong> untuk menggerakkan retikel, lalu satukan <strong>ibu jari &amp; telunjuk (pinch)</strong> untuk menandai.</li>
+          <li>• <strong>Mouse / Layar Sentuh:</strong> Gerakkan kursor atau jari untuk membidik, lalu <strong>klik / tap</strong> pada target sampah.</li>
+        </ul>
+      </div>
+
+      <!-- Start Action Buttons -->
+      <div class="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+        <button
+          id="btn-start-gesture"
+          type="button"
+          class="btn-tactile w-full sm:w-auto flex items-center justify-center gap-2 bg-gradient-to-b from-emerald-400 to-emerald-600 text-white font-display text-lg sm:text-xl font-bold px-6 py-3.5 rounded-2xl border-2 border-emerald-200 shadow-[0_6px_0_#15803d]"
+        >
+          <span>☝️</span>
+          <span>Mulai dengan Kamera Tangan</span>
+        </button>
+
+        <button
+          id="btn-start-play"
+          type="button"
+          class="btn-tactile w-full sm:w-auto flex items-center justify-center gap-2 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-900 font-display text-lg sm:text-xl font-bold px-6 py-3.5 rounded-2xl border-2 border-amber-100 shadow-[0_6px_0_#b45309]"
+        >
+          <span>🌿</span>
+          <span>Mulai Bermain (45 Detik)</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       END OF ROUND RESULTS OVERLAY
+       ======================================================================= -->
+  <div
+    id="result-modal"
+    class="fixed inset-0 z-30 hidden items-center justify-center p-3 sm:p-6 bg-emerald-950/50 backdrop-blur-sm"
+  >
+    <div class="animate-modal-pop w-full max-w-lg bg-white rounded-[2rem] border-4 border-amber-300 p-6 sm:p-8 shadow-[0_14px_0_rgba(21,128,61,0.32)] text-center text-slate-900">
+      <div class="text-5xl sm:text-6xl mb-2 animate-float-soft" aria-hidden="true">🌈</div>
+      <h2 class="font-display text-3xl sm:text-4xl font-bold text-emerald-700">
+        Waktu Habis! Kerja Bagus!
+      </h2>
+      <p id="result-encouragement" class="mt-2 text-sm sm:text-base font-bold text-slate-600">
+        Kamu sudah membantu menjaga taman fantasi dan burung-burung di dalamnya!
+      </p>
+
+      <div class="grid grid-cols-2 gap-3 my-5">
+        <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-3.5">
+          <div class="text-xs font-extrabold uppercase text-emerald-700">Skor Akhir</div>
+          <div id="result-score" class="font-display text-3xl sm:text-4xl font-bold text-slate-900 mt-1">0</div>
+        </div>
+        <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-3.5">
+          <div class="text-xs font-extrabold uppercase text-amber-700">Sampah Ditandai</div>
+          <div id="result-marked" class="font-display text-3xl sm:text-4xl font-bold text-amber-600 mt-1">0</div>
+        </div>
+      </div>
+
+      <button
+        id="btn-play-again"
+        type="button"
+        class="btn-tactile w-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-900 font-display text-xl font-bold px-6 py-3.5 rounded-2xl border-2 border-amber-100 shadow-[0_6px_0_#b45309]"
+      >
+        🔄 Main Lagi
+      </button>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       GAME LOGIC (WEB AUDIO, FANTASY GARDEN CANVAS, MEDIAPIPE HANDS & INPUT)
+       ======================================================================= -->
+  <script>
+    (function () {
+      'use strict';
+
+      const ROUND_DURATION = 45; // 45 seconds per round
+
+      /* ---------------------------------------------------------------------
+         1. SOUND EFFECTS ENGINE (Web Audio API - Mute / Unmute Supported)
+         --------------------------------------------------------------------- */
+      const SoundEngine = {
+        ctx: null,
+        muted: false,
+
+        ensureCtx() {
+          if (this.muted) return null;
+          try {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (AudioCtx) this.ctx = new AudioCtx();
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+              this.ctx.resume().catch(() => {});
+            }
+            return this.ctx;
+          } catch (_) {
+            return null;
+          }
+        },
+
+        playMarkSuccess() {
+          const ctx = this.ensureCtx();
+          if (!ctx) return;
+          try {
+            const now = ctx.currentTime;
+            const freqs = [587.33, 783.99, 1046.5]; // D5, G5, C6 cheerful chime
+            freqs.forEach((f, i) => {
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(f, now + i * 0.06);
+
+              gain.gain.setValueAtTime(0.001, now + i * 0.06);
+              gain.gain.exponentialRampToValueAtTime(0.16, now + i * 0.06 + 0.015);
+              gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.2);
+
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start(now + i * 0.06);
+              osc.stop(now + i * 0.06 + 0.21);
+            });
+          } catch (_) {}
+        },
+
+        playDistractorSoft() {
+          const ctx = this.ensureCtx();
+          if (!ctx) return;
+          try {
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(392, now);
+            osc.frequency.linearRampToValueAtTime(330, now + 0.16);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.exponentialRampToValueAtTime(0.1, now + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.19);
+          } catch (_) {}
+        },
+
+        playPinchTick() {
+          const ctx = this.ensureCtx();
+          if (!ctx) return;
+          try {
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(660, now);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.exponentialRampToValueAtTime(0.07, now + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.08);
+          } catch (_) {}
+        },
+
+        playRoundEnd() {
+          const ctx = this.ensureCtx();
+          if (!ctx) return;
+          try {
+            const now = ctx.currentTime;
+            const notes = [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((n, idx) => {
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(n, now + idx * 0.11);
+
+              gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+              gain.gain.exponentialRampToValueAtTime(0.15, now + idx * 0.11 + 0.02);
+              gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.28);
+
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start(now + idx * 0.11);
+              osc.stop(now + idx * 0.11 + 0.3);
+            });
+          } catch (_) {}
+        }
+      };
+
+      /* ---------------------------------------------------------------------
+         2. GAME STATE & DOM REFERENCES
+         --------------------------------------------------------------------- */
+      const state = {
+        phase: 'menu', // 'menu' | 'playing' | 'result'
+        score: 0,
+        markedCount: 0,
+        timeLeft: ROUND_DURATION,
+
+        // Reticle coordinates in screen pixels
+        reticleX: window.innerWidth * 0.5,
+        reticleY: window.innerHeight * 0.55,
+        isPinching: false,
+        prevPinching: false,
+        markCooldown: 0,
+
+        // Camera & hand tracking
+        cameraActive: false,
+        handVisible: false
+      };
+
+      const dom = {
+        canvas: document.getElementById('garden-canvas'),
+        hudScore: document.getElementById('hud-score'),
+        hudTimer: document.getElementById('hud-timer'),
+        hudMarked: document.getElementById('hud-marked'),
+        statusMessage: document.getElementById('status-message'),
+        statusBanner: document.getElementById('status-banner'),
+
+        btnCamToggle: document.getElementById('btn-cam-toggle'),
+        camToggleIcon: document.getElementById('cam-toggle-icon'),
+        camToggleLabel: document.getElementById('cam-toggle-label'),
+        btnSoundToggle: document.getElementById('btn-sound-toggle'),
+        soundToggleIcon: document.getElementById('sound-toggle-icon'),
+        soundToggleLabel: document.getElementById('sound-toggle-label'),
+        btnMenu: document.getElementById('btn-menu'),
+
+        pinchPulse: document.getElementById('pinch-pulse'),
+        gestureStatusDot: document.getElementById('gesture-status-dot'),
+        gestureStatusLabel: document.getElementById('gesture-status-label'),
+        pinchPill: document.getElementById('pinch-pill'),
+        camPreviewBox: document.getElementById('cam-preview-box'),
+        camVideo: document.getElementById('cam-video'),
+        camLandmarks: document.getElementById('cam-landmarks'),
+        camCaption: document.getElementById('cam-caption'),
+        gestureHelperText: document.getElementById('gesture-helper-text'),
+
+        startModal: document.getElementById('start-modal'),
+        btnStartGesture: document.getElementById('btn-start-gesture'),
+        btnStartPlay: document.getElementById('btn-start-play'),
+
+        resultModal: document.getElementById('result-modal'),
+        resultScore: document.getElementById('result-score'),
+        resultMarked: document.getElementById('result-marked'),
+        resultEncouragement: document.getElementById('result-encouragement'),
+        btnPlayAgain: document.getElementById('btn-play-again')
+      };
+
+      /* ---------------------------------------------------------------------
+         3. UI HELPERS
+         --------------------------------------------------------------------- */
+      function setBannerMessage(text, tone = 'info') {
+        dom.statusMessage.textContent = text;
+        dom.statusBanner.classList.remove(
+          'border-amber-300',
+          'border-emerald-400',
+          'border-sky-300'
+        );
+        dom.statusMessage.classList.remove(
+          'text-slate-800',
+          'text-emerald-700',
+          'text-sky-800'
+        );
+
+        if (tone === 'success') {
+          dom.statusBanner.classList.add('border-emerald-400');
+          dom.statusMessage.classList.add('text-emerald-700');
+        } else if (tone === 'distractor') {
+          dom.statusBanner.classList.add('border-sky-300');
+          dom.statusMessage.classList.add('text-sky-800');
+        } else {
+          dom.statusBanner.classList.add('border-amber-300');
+          dom.statusMessage.classList.add('text-slate-800');
+        }
+      }
+
+      function syncHud() {
+        dom.hudScore.textContent = String(state.score);
+        dom.hudTimer.textContent = `${Math.ceil(state.timeLeft)}d`;
+        dom.hudMarked.textContent = String(state.markedCount);
+
+        if (state.timeLeft <= 10 && state.phase === 'playing') {
+          dom.hudTimer.classList.add('text-rose-600');
+        } else {
+          dom.hudTimer.classList.remove('text-rose-600');
+        }
+      }
+
+      function syncPinchBadge() {
+        if (state.isPinching) {
+          dom.pinchPulse.classList.remove('hidden');
+          dom.pinchPill.textContent = 'PINCH AKTIF!';
+          dom.pinchPill.className =
+            'text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-amber-300 text-slate-900';
+        } else {
+          dom.pinchPulse.classList.add('hidden');
+          dom.pinchPill.textContent = 'Siap Bidik';
+          dom.pinchPill.className =
+            'text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800';
+        }
+      }
+
+      /* ---------------------------------------------------------------------
+         4. FANTASY GARDEN ENTITIES (CARTOON BIRDS, TRASH BALLOONS/ICONS,
+            HARMLESS DISTRACTORS & SHINING STAR BURSTS)
+         --------------------------------------------------------------------- */
+      const TRASH_TYPES = [
+        { emoji: '🎈', label: 'Balon Sampah', badgeColor: '#fb7185' },
+        { emoji: '🥤', label: 'Gelas Plastik', badgeColor: '#38bdf8' },
+        { emoji: '🥫', label: 'Kaleng Bekas', badgeColor: '#fbbf24' },
+        { emoji: '📄', label: 'Kertas Bekas', badgeColor: '#a78bfa' },
+        { emoji: '🍾', label: 'Botol Bekas', badgeColor: '#34d399' }
+      ];
+
+      const DISTRACTOR_TYPES = [
+        { emoji: '🦋', label: 'Kupu-Kupu Taman' },
+        { emoji: '🍃', label: 'Daun Segar' },
+        { emoji: '🌸', label: 'Bunga Taman' },
+        { emoji: '✨', label: 'Bintang Taman' }
+      ];
+
+      const BIRD_PALETTES = [
+        { body: '#ff7b54', wing: '#ffb26b', belly: '#fff5e4', crest: '#ff5230' },
+        { body: '#38bdf8', wing: '#7dd3fc', belly: '#f0f9ff', crest: '#0284c7' },
+        { body: '#facc15', wing: '#fde047', belly: '#fefce8', crest: '#eab308' },
+        { body: '#c084fc', wing: '#d8b4fe', belly: '#faf5ff', crest: '#9333ea' }
+      ];
+
+      const GardenWorld = {
+        ctx: null,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        birds: [],
+        targets: [], // Both trash targets (+10) and distractors (0) near birds
+        stars: [], // Shining star burst particles
+        floatingPopups: [],
+        spawnTimer: 0,
+
+        init() {
+          this.ctx = dom.canvas.getContext('2d');
+          this.resize();
+          this.createCartoonBirds();
+          this.seedInitialTargets();
+          window.addEventListener('resize', () => this.resize());
+        },
+
+        resize() {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          this.width = window.innerWidth;
+          this.height = window.innerHeight;
+          dom.canvas.width = Math.floor(this.width * dpr);
+          dom.canvas.height = Math.floor(this.height * dpr);
+          if (this.ctx) {
+            this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          }
+
+          // Keep birds and targets comfortably inside new viewport
+          const minY = Math.max(125, this.height * 0.22);
+          const maxY = Math.max(minY + 120, this.height * 0.72);
+          this.birds.forEach((b) => {
+            b.x = Math.min(Math.max(80, b.x), this.width - 80);
+            b.y = Math.min(Math.max(minY, b.y), maxY);
+          });
+        },
+
+        createCartoonBirds() {
+          this.birds = [];
+          const count = 4;
+          for (let i = 0; i < count; i++) {
+            const palette = BIRD_PALETTES[i % BIRD_PALETTES.length];
+            const minY = Math.max(130, this.height * 0.24);
+            const maxY = Math.max(minY + 120, this.height * 0.68);
+            const x = ((i + 0.5) / count) * this.width;
+            const y = minY + ((i * 73) % Math.max(80, maxY - minY));
+
+            // Slow, gentle flight speed so Grade 4 kids can easily follow
+            const dir = i % 2 === 0 ? 1 : -1;
+            const speedX = dir * (28 + i * 5);
+
+            this.birds.push({
+              x,
+              y,
+              baseY: y,
+              vx: speedX,
+              wingPhase: i * 1.4,
+              bobPhase: i * 1.1,
+              palette
+            });
+          }
+        },
+
+        seedInitialTargets() {
+          this.targets = [];
+          for (let i = 0; i < 4; i++) {
+            this.spawnTargetNearBird(i % 3 === 2 ? 'distractor' : 'trash');
+          }
+        },
+
+        spawnTargetNearBird(forcedKind = null) {
+          if (this.targets.length >= 6 || this.birds.length === 0) return;
+
+          // Pick a bird that doesn't already have too many nearby targets
+          const bird = this.birds[Math.floor(Math.random() * this.birds.length)];
+          const isTrash =
+            forcedKind === 'trash'
+              ? true
+              : forcedKind === 'distractor'
+                ? false
+                : Math.random() < 0.72;
+
+          const spec = isTrash
+            ? TRASH_TYPES[Math.floor(Math.random() * TRASH_TYPES.length)]
+            : DISTRACTOR_TYPES[Math.floor(Math.random() * DISTRACTOR_TYPES.length)];
+
+          const minY = Math.max(135, this.height * 0.24);
+          const maxY = Math.max(minY + 110, this.height * 0.74);
+
+          const offsetX = (Math.random() < 0.5 ? -1 : 1) * (52 + Math.random() * 44);
+          const offsetY = (Math.random() - 0.5) * 68;
+
+          const startX = Math.min(Math.max(56, bird.x + offsetX), this.width - 56);
+          const startY = Math.min(Math.max(minY, bird.y + offsetY), maxY);
+
+          // Gentle slow drift so kids can aim comfortably
+          const vx = (Math.random() - 0.5) * 32;
+          const vy = (Math.random() - 0.5) * 18;
+
+          this.targets.push({
+            id: Math.random().toString(36).slice(2, 9),
+            kind: isTrash ? 'trash' : 'distractor',
+            emoji: spec.emoji,
+            label: spec.label,
+            badgeColor: isTrash ? spec.badgeColor : '#fde68a',
+            x: startX,
+            y: startY,
+            vx,
+            vy,
+            radius: 34,
+            wobblePhase: Math.random() * Math.PI * 2,
+            cooldown: 0
+          });
+        },
+
+        spawnStarBurst(x, y, count = 18, goldOnly = false) {
+          const colors = goldOnly
+            ? ['#facc15', '#fde047', '#fb923c', '#ffffff']
+            : ['#38bdf8', '#a7f3d0', '#fde047', '#f9a8d4'];
+
+          for (let i = 0; i < count; i++) {
+            const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+            const speed = 65 + Math.random() * 145;
+            this.stars.push({
+              x,
+              y,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed - 25,
+              size: 8 + Math.random() * 9,
+              rotation: Math.random() * Math.PI * 2,
+              vRot: (Math.random() - 0.5) * 8,
+              color: colors[i % colors.length],
+              life: 0.75 + Math.random() * 0.35,
+              maxLife: 1.05
+            });
+          }
+        },
+
+        addFloatingText(x, y, text, color) {
+          this.floatingPopups.push({
+            x,
+            y,
+            text,
+            color,
+            life: 1.0
+          });
+        },
+
+        tryMarkAtReticle() {
+          if (state.phase !== 'playing' || state.markCooldown > 0) return;
+
+          const rx = state.reticleX;
+          const ry = state.reticleY;
+
+          // Find closest target near reticle
+          let hitIndex = -1;
+          let bestDist = Infinity;
+
+          for (let i = 0; i < this.targets.length; i++) {
+            const t = this.targets[i];
+            if (t.cooldown > 0) continue;
+            const d = Math.hypot(rx - t.x, ry - t.y);
+            if (d <= t.radius + 26 && d < bestDist) {
+              bestDist = d;
+              hitIndex = i;
+            }
+          }
+
+          if (hitIndex === -1) return;
+
+          const target = this.targets[hitIndex];
+          state.markCooldown = 0.32;
+
+          if (target.kind === 'trash') {
+            state.score += 10;
+            state.markedCount += 1;
+            syncHud();
+
+            SoundEngine.playMarkSuccess();
+            this.spawnStarBurst(target.x, target.y, 22, true);
+            this.addFloatingText(target.x, target.y - 12, '+10 🌟', '#15803d');
+            setBannerMessage(
+              `Hebat! ${target.label} berhasil ditandai (+10 poin). Burung tetap aman!`,
+              'success'
+            );
+
+            this.targets.splice(hitIndex, 1);
+            this.spawnTargetNearBird();
+          } else {
+            // Harmless garden distractor: 0 points + gentle feedback
+            target.cooldown = 1.2;
+            SoundEngine.playDistractorSoft();
+            this.spawnStarBurst(target.x, target.y, 10, false);
+            this.addFloatingText(target.x, target.y - 10, '0 Poin', '#0369a1');
+            setBannerMessage(
+              `Itu ${target.label} (bukan sampah), nilainya 0 poin. Cari balon atau ikon sampah ya!`,
+              'distractor'
+            );
+          }
+        },
+
+        update(dt, elapsed) {
+          const minY = Math.max(130, this.height * 0.24);
+          const maxY = Math.max(minY + 120, this.height * 0.72);
+
+          // Update friendly cartoon birds flying gently
+          this.birds.forEach((b) => {
+            b.x += b.vx * dt;
+            b.y = b.baseY + Math.sin(elapsed * 1.7 + b.bobPhase) * 14;
+            b.wingPhase += dt * 7.5;
+
+            if (b.x < 70) {
+              b.x = 70;
+              b.vx = Math.abs(b.vx);
+            } else if (b.x > this.width - 70) {
+              b.x = this.width - 70;
+              b.vx = -Math.abs(b.vx);
+            }
+          });
+
+          // Update trash/distractor targets slowly
+          for (let i = this.targets.length - 1; i >= 0; i--) {
+            const t = this.targets[i];
+            if (t.cooldown > 0) {
+              t.cooldown = Math.max(0, t.cooldown - dt);
+            }
+
+            t.x += t.vx * dt;
+            t.y += t.vy * dt + Math.sin(elapsed * 2 + t.wobblePhase) * 0.25;
+
+            if (t.x < 52) {
+              t.x = 52;
+              t.vx = Math.abs(t.vx);
+            } else if (t.x > this.width - 52) {
+              t.x = this.width - 52;
+              t.vx = -Math.abs(t.vx);
+            }
+
+            if (t.y < minY) {
+              t.y = minY;
+              t.vy = Math.abs(t.vy);
+            } else if (t.y > maxY) {
+              t.y = maxY;
+              t.vy = -Math.abs(t.vy);
+            }
+          }
+
+          if (state.phase === 'playing') {
+            this.spawnTimer += dt;
+            if (this.spawnTimer >= 3.2 && this.targets.length < 5) {
+              this.spawnTimer = 0;
+              this.spawnTargetNearBird();
+            }
+          }
+
+          // Update star burst particles
+          for (let i = this.stars.length - 1; i >= 0; i--) {
+            const s = this.stars[i];
+            s.life -= dt;
+            if (s.life <= 0) {
+              this.stars.splice(i, 1);
+              continue;
+            }
+            s.x += s.vx * dt;
+            s.y += s.vy * dt;
+            s.vy += 120 * dt; // soft gravity
+            s.rotation += s.vRot * dt;
+          }
+
+          // Update floating score popups
+          for (let i = this.floatingPopups.length - 1; i >= 0; i--) {
+            const p = this.floatingPopups[i];
+            p.life -= dt * 1.15;
+            p.y -= 36 * dt;
+            if (p.life <= 0) {
+              this.floatingPopups.splice(i, 1);
+            }
+          }
+        },
+
+        draw(elapsed) {
+          const ctx = this.ctx;
+          if (!ctx) return;
+
+          const w = this.width;
+          const h = this.height;
+
+          // 1. Bright cheerful fantasy sky gradient
+          const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+          skyGrad.addColorStop(0, '#7dd3fc');
+          skyGrad.addColorStop(0.55, '#e0f2fe');
+          skyGrad.addColorStop(1, '#dcfce7');
+          ctx.fillStyle = skyGrad;
+          ctx.fillRect(0, 0, w, h);
+
+          // Warm smiling sun in top-left sky
+          const sunX = Math.max(90, w * 0.12);
+          const sunY = Math.max(115, h * 0.2);
+          ctx.save();
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.28)';
+          ctx.beginPath();
+          ctx.arc(sunX, sunY, 56 + Math.sin(elapsed * 2) * 4, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(sunX, sunY, 38, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Soft clouds
+          this.drawCloud(ctx, ((elapsed * 14 + w * 0.25) % (w + 220)) - 110, h * 0.17, 0.9);
+          this.drawCloud(ctx, ((elapsed * 10 + w * 0.72) % (w + 220)) - 110, h * 0.23, 1.1);
+
+          // Rolling fantasy hills & garden meadow at bottom
+          const hillTop = h * 0.76;
+          ctx.fillStyle = '#86efac';
+          ctx.beginPath();
+          ctx.moveTo(0, hillTop);
+          ctx.quadraticCurveTo(w * 0.28, hillTop - 48, w * 0.56, hillTop - 6);
+          ctx.quadraticCurveTo(w * 0.82, hillTop + 28, w, hillTop - 22);
+          ctx.lineTo(w, h);
+          ctx.lineTo(0, h);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#4ade80';
+          ctx.beginPath();
+          ctx.moveTo(0, hillTop + 26);
+          ctx.quadraticCurveTo(w * 0.35, hillTop + 4, w * 0.7, hillTop + 34);
+          ctx.quadraticCurveTo(w * 0.88, hillTop + 50, w, hillTop + 24);
+          ctx.lineTo(w, h);
+          ctx.lineTo(0, h);
+          ctx.closePath();
+          ctx.fill();
+
+          // 2. Draw friendly cartoon birds (peaceful garden friends)
+          this.birds.forEach((b) => this.drawCartoonBird(ctx, b));
+
+          // 3. Draw targets (trash balloons/icons + harmless garden distractors)
+          this.targets.forEach((t) => this.drawTarget(ctx, t, elapsed));
+
+          // 4. Draw shining star bursts
+          this.stars.forEach((s) => this.drawStarParticle(ctx, s));
+
+          // 5. Draw floating score texts
+          this.floatingPopups.forEach((p) => {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+            ctx.font = '900 24px "Fredoka", "Nunito", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+            ctx.strokeText(p.text, p.x, p.y);
+            ctx.fillStyle = p.color;
+            ctx.fillText(p.text, p.x, p.y);
+            ctx.restore();
+          });
+
+          // 6. Draw aiming reticle
+          if (state.phase === 'playing') {
+            this.drawReticle(ctx, state.reticleX, state.reticleY, state.isPinching, elapsed);
+          }
+        },
+
+        drawCloud(ctx, x, y, scale) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(scale, scale);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 26, 0, Math.PI * 2);
+          ctx.arc(24, -6, 30, 0, Math.PI * 2);
+          ctx.arc(50, 0, 24, 0, Math.PI * 2);
+          ctx.arc(24, 10, 26, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        },
+
+        drawCartoonBird(ctx, b) {
+          ctx.save();
+          ctx.translate(b.x, b.y);
+          const facingRight = b.vx >= 0;
+          if (!facingRight) ctx.scale(-1, 1);
+
+          // Body
+          ctx.fillStyle = b.palette.body;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 26, 21, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#1e293b';
+          ctx.stroke();
+
+          // Soft belly
+          ctx.fillStyle = b.palette.belly;
+          ctx.beginPath();
+          ctx.ellipse(6, 6, 15, 12, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Cute crest
+          ctx.fillStyle = b.palette.crest;
+          ctx.beginPath();
+          ctx.arc(-4, -22, 7, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Flapping wing
+          const wingAngle = Math.sin(b.wingPhase) * 0.55;
+          ctx.save();
+          ctx.translate(-2, -2);
+          ctx.rotate(wingAngle);
+          ctx.fillStyle = b.palette.wing;
+          ctx.beginPath();
+          ctx.ellipse(-6, 4, 14, 8, -0.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#1e293b';
+          ctx.stroke();
+          ctx.restore();
+
+          // Friendly eye
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(12, -5, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(13.2, -6.5, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Little beak
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath();
+          ctx.moveTo(23, -2);
+          ctx.lineTo(34, 2);
+          ctx.lineTo(23, 6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.restore();
+        },
+
+        drawTarget(ctx, t, elapsed) {
+          ctx.save();
+          ctx.translate(t.x, t.y);
+
+          const hover = Math.sin(elapsed * 2.5 + t.wobblePhase) * 0.06;
+          ctx.rotate(hover);
+
+          // Highlight ring if reticle is hovering close
+          const dist = Math.hypot(state.reticleX - t.x, state.reticleY - t.y);
+          const isHovered = state.phase === 'playing' && dist <= t.radius + 24;
+
+          ctx.beginPath();
+          ctx.arc(0, 0, t.radius + (isHovered ? 6 : 0), 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.fill();
+          ctx.lineWidth = isHovered ? 4 : 3;
+          ctx.strokeStyle = isHovered ? '#16a34a' : t.badgeColor;
+          ctx.stroke();
+
+          // Emoji icon
+          ctx.font = '32px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(t.emoji, 0, 2);
+
+          // Small readable label tag beneath target
+          ctx.font = '800 12px "Nunito", sans-serif';
+          const tagText = t.kind === 'trash' ? `${t.label} (+10)` : `${t.label} (0)`;
+          const textW = ctx.measureText(tagText).width + 14;
+
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.beginPath();
+          ctx.roundRect(-textW / 2, t.radius + 6, textW, 20, 10);
+          ctx.fill();
+
+          ctx.fillStyle = t.kind === 'trash' ? '#0f172a' : '#475569';
+          ctx.fillText(tagText, 0, t.radius + 16.5);
+
+          ctx.restore();
+        },
+
+        drawStarParticle(ctx, s) {
+          ctx.save();
+          ctx.translate(s.x, s.y);
+          ctx.rotate(s.rotation);
+          ctx.globalAlpha = Math.max(0, Math.min(1, s.life / s.maxLife));
+
+          const spikes = 5;
+          const outerR = s.size;
+          const innerR = s.size * 0.45;
+
+          ctx.fillStyle = s.color;
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.5;
+
+          ctx.beginPath();
+          for (let i = 0; i < spikes * 2; i++) {
+            const r = i % 2 === 0 ? outerR : innerR;
+            const a = (i * Math.PI) / spikes;
+            const px = Math.cos(a) * r;
+            const py = Math.sin(a) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        },
+
+        drawReticle(ctx, x, y, pinching, elapsed) {
+          ctx.save();
+          ctx.translate(x, y);
+
+          const radius = pinching ? 20 : 28 + Math.sin(elapsed * 5) * 2;
+
+          // Outer reticle circle
+          ctx.beginPath();
+          ctx.arc(0, 0, radius, 0, Math.PI * 2);
+          ctx.lineWidth = pinching ? 4.5 : 3.5;
+          ctx.strokeStyle = pinching ? '#f59e0b' : '#0284c7';
+          ctx.stroke();
+
+          // Crosshair ticks
+          ctx.beginPath();
+          ctx.moveTo(-radius - 8, 0);
+          ctx.lineTo(-radius + 4, 0);
+          ctx.moveTo(radius - 4, 0);
+          ctx.lineTo(radius + 8, 0);
+          ctx.moveTo(0, -radius - 8);
+          ctx.lineTo(0, -radius + 4);
+          ctx.moveTo(0, radius - 4);
+          ctx.lineTo(0, radius + 8);
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = pinching ? '#d97706' : '#0369a1';
+          ctx.stroke();
+
+          // Center dot
+          ctx.beginPath();
+          ctx.arc(0, 0, pinching ? 7 : 5, 0, Math.PI * 2);
+          ctx.fillStyle = pinching ? '#facc15' : '#38bdf8';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#0f172a';
+          ctx.stroke();
+
+          ctx.restore();
+        }
+      };
+
+      /* ---------------------------------------------------------------------
+         5. MEDIAPIPE HANDS GESTURE TRACKING (INDEX FINGER + PINCH)
+         --------------------------------------------------------------------- */
+      const HandTracker = {
+        hands: null,
+        stream: null,
+        rafId: null,
+        busy: false,
+
+        async start() {
+          if (state.cameraActive) return;
+
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            dom.gestureHelperText.textContent =
+              'Kamera tidak tersedia di browser ini. Gunakan mouse atau layar sentuh ya!';
+            return;
+          }
+
+          dom.gestureStatusLabel.textContent = 'Menyalakan Kamera...';
+          dom.gestureStatusDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400';
+
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+              video: {
+                width: { ideal: 640 },
+                height: { ideal: 480 },
+                facingMode: 'user'
+              },
+              audio: false
+            });
+
+            this.stream = stream;
+            dom.camVideo.srcObject = stream;
+            await dom.camVideo.play();
+
+            dom.camPreviewBox.classList.remove('hidden');
+            state.cameraActive = true;
+            dom.camToggleLabel.textContent = 'Kamera Aktif';
+            dom.btnCamToggle.classList.remove('bg-emerald-500', 'hover:bg-emerald-400');
+            dom.btnCamToggle.classList.add('bg-sky-600', 'hover:bg-sky-500');
+
+            if (window.Hands && !this.hands) {
+              this.hands = new window.Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+              });
+
+              this.hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.65,
+                minTrackingConfidence: 0.6
+              });
+
+              this.hands.onResults((res) => this.handleResults(res));
+            }
+
+            dom.gestureStatusLabel.textContent = 'Telunjuk & Pinch Aktif';
+            dom.gestureStatusDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500';
+            dom.gestureHelperText.textContent =
+              'Arahkan ujung telunjuk untuk membidik, lalu satukan jempol & telunjuk (pinch) untuk menandai!';
+
+            this.loop();
+          } catch (_) {
+            this.stop();
+            dom.gestureHelperText.textContent =
+              'Kamera tidak diizinkan/tersedia. Kamu tetap bisa bermain nyaman dengan mouse atau sentuh!';
+          }
+        },
+
+        loop() {
+          const ctx = dom.camLandmarks.getContext('2d');
+
+          const step = async () => {
+            if (!state.cameraActive) return;
+
+            if (dom.camVideo.readyState >= 2 && !this.busy && this.hands) {
+              this.busy = true;
+              try {
+                await this.hands.send({ image: dom.camVideo });
+              } catch (_) {}
+              this.busy = false;
+            }
+
+            const rect = dom.camPreviewBox.getBoundingClientRect();
+            if (
+              dom.camLandmarks.width !== Math.round(rect.width) ||
+              dom.camLandmarks.height !== Math.round(rect.height)
+            ) {
+              dom.camLandmarks.width = Math.max(1, Math.round(rect.width));
+              dom.camLandmarks.height = Math.max(1, Math.round(rect.height));
+            }
+
+            if (ctx && !state.handVisible) {
+              ctx.clearRect(0, 0, dom.camLandmarks.width, dom.camLandmarks.height);
+            }
+
+            this.rafId = requestAnimationFrame(step);
+          };
+
+          this.rafId = requestAnimationFrame(step);
+        },
+
+        handleResults(results) {
+          const canvas = dom.camLandmarks;
+          const ctx = canvas ? canvas.getContext('2d') : null;
+          if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+          const lm = results && results.multiHandLandmarks && results.multiHandLandmarks[0];
+          if (!lm || lm.length < 21) {
+            state.handVisible = false;
+            state.isPinching = false;
+            syncPinchBadge();
+            if (state.cameraActive) {
+              dom.gestureStatusLabel.textContent = 'Angkat Telunjukmu';
+              dom.camCaption.textContent = 'Arahkan tangan ke kamera';
+            }
+            return;
+          }
+
+          state.handVisible = true;
+          const thumbTip = lm[4];
+          const indexTip = lm[8];
+
+          // Map mirrored index fingertip smoothly to screen coordinates
+          const normX = Math.max(0, Math.min(1, (1 - indexTip.x - 0.15) / 0.7));
+          const normY = Math.max(0, Math.min(1, (indexTip.y - 0.15) / 0.7));
+
+          const targetX = normX * GardenWorld.width;
+          const targetY = normY * GardenWorld.height;
+
+          state.reticleX += (targetX - state.reticleX) * 0.45;
+          state.reticleY += (targetY - state.reticleY) * 0.45;
+
+          // Detect pinch between thumb tip (4) and index tip (8)
+          const dist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
+          const pinchingNow = dist < 0.068;
+          state.isPinching = pinchingNow;
+          syncPinchBadge();
+
+          if (pinchingNow && !state.prevPinching) {
+            SoundEngine.playPinchTick();
+            GardenWorld.tryMarkAtReticle();
+          } else if (pinchingNow) {
+            GardenWorld.tryMarkAtReticle();
+          }
+          state.prevPinching = pinchingNow;
+
+          dom.gestureStatusLabel.textContent = pinchingNow ? 'Gesture Pinch!' : 'Telunjuk Terdeteksi';
+          dom.camCaption.textContent = pinchingNow
+            ? '👌 Pinch! Menandai target'
+            : '☝️ Gerakkan telunjuk • Cubit = Pinch';
+
+          if (ctx) {
+            // Draw thumb & index markers
+            const drawPt = (pt, color) => {
+              ctx.beginPath();
+              ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 6, 0, Math.PI * 2);
+              ctx.fillStyle = color;
+              ctx.fill();
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = '#0f172a';
+              ctx.stroke();
+            };
+
+            ctx.beginPath();
+            ctx.moveTo(thumbTip.x * canvas.width, thumbTip.y * canvas.height);
+            ctx.lineTo(indexTip.x * canvas.width, indexTip.y * canvas.height);
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = pinchingNow ? '#facc15' : '#38bdf8';
+            ctx.stroke();
+
+            drawPt(thumbTip, '#fde047');
+            drawPt(indexTip, pinchingNow ? '#f59e0b' : '#34d399');
+          }
+        },
+
+        stop() {
+          state.cameraActive = false;
+          state.handVisible = false;
+          state.isPinching = false;
+          state.prevPinching = false;
+          syncPinchBadge();
+
+          if (this.rafId) {
+            cancelAnimationFrame(this.rafId);
+            this.rafId = null;
+          }
+          if (this.stream) {
+            this.stream.getTracks().forEach((tr) => tr.stop());
+            this.stream = null;
+          }
+
+          dom.camVideo.srcObject = null;
+          dom.camPreviewBox.classList.add('hidden');
+          dom.camToggleLabel.textContent = 'Kamera Tangan';
+          dom.btnCamToggle.classList.remove('bg-sky-600', 'hover:bg-sky-500');
+          dom.btnCamToggle.classList.add('bg-emerald-500', 'hover:bg-emerald-400');
+
+          dom.gestureStatusLabel.textContent = 'Mode Mouse / Sentuh';
+          dom.gestureStatusDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-sky-500';
+          dom.gestureHelperText.textContent =
+            'Gerakkan mouse/jari untuk membidik, lalu klik/tap (atau tahan sebentar) untuk menandai sampah.';
+        }
+      };
+
+      /* ---------------------------------------------------------------------
+         6. ROUND LIFECYCLE & INPUT BINDINGS
+         --------------------------------------------------------------------- */
+      function beginRound(withGestureCamera = false) {
+        SoundEngine.ensureCtx();
+        state.phase = 'playing';
+        state.score = 0;
+        state.markedCount = 0;
+        state.timeLeft = ROUND_DURATION;
+        state.markCooldown = 0;
+        state.reticleX = GardenWorld.width * 0.5;
+        state.reticleY = GardenWorld.height * 0.52;
+
+        dom.startModal.classList.add('hidden');
+        dom.resultModal.classList.add('hidden');
+        dom.resultModal.classList.remove('flex');
+
+        GardenWorld.createCartoonBirds();
+        GardenWorld.seedInitialTargets();
+        syncHud();
+        setBannerMessage(
+          'Arahkan retikel ke balon/ikon sampah di dekat burung, lalu pinch atau klik/tap untuk menandainya! (+10)',
+          'info'
+        );
+
+        if (withGestureCamera && !state.cameraActive) {
+          HandTracker.start();
+        }
+      }
+
+      function finishRound() {
+        state.phase = 'result';
+        state.isPinching = false;
+        syncPinchBadge();
+        SoundEngine.playRoundEnd();
+
+        dom.resultScore.textContent = String(state.score);
+        dom.resultMarked.textContent = String(state.markedCount);
+
+        if (state.markedCount >= 10) {
+          dom.resultEncouragement.textContent =
+            'Luar biasa! Kamu Penjaga Taman sejati yang ramah pada burung dan sigap menandai sampah!';
+        } else if (state.markedCount >= 5) {
+          dom.resultEncouragement.textContent =
+            'Bagus sekali! Taman fantasi jadi makin bersih dan burung-burung pun senang!';
+        } else {
+          dom.resultEncouragement.textContent =
+            'Terima kasih sudah menjaga taman! Ayo coba lagi selama 45 detik agar makin banyak sampah yang ditandai!';
+        }
+
+        dom.resultModal.classList.remove('hidden');
+        dom.resultModal.classList.add('flex');
+      }
+
+      function bindEvents() {
+        // Mouse & touch aiming + marking fallback
+        dom.canvas.addEventListener('pointermove', (e) => {
+          if (state.handVisible) return;
+          state.reticleX = e.clientX;
+          state.reticleY = e.clientY;
+        });
+
+        dom.canvas.addEventListener('pointerdown', (e) => {
+          SoundEngine.ensureCtx();
+          if (state.phase !== 'playing') return;
+          if (!state.handVisible) {
+            state.reticleX = e.clientX;
+            state.reticleY = e.clientY;
+          }
+          state.isPinching = true;
+          syncPinchBadge();
+          GardenWorld.tryMarkAtReticle();
+        });
+
+        window.addEventListener('pointerup', () => {
+          if (!state.handVisible && state.isPinching) {
+            state.isPinching = false;
+            syncPinchBadge();
+          }
+        });
+
+        // Start buttons
+        dom.btnStartGesture.addEventListener('click', () => beginRound(true));
+        dom.btnStartPlay.addEventListener('click', () => beginRound(false));
+
+        // Play again button
+        dom.btnPlayAgain.addEventListener('click', () => beginRound(state.cameraActive));
+
+        // Return to guide menu
+        dom.btnMenu.addEventListener('click', () => {
+          state.phase = 'menu';
+          state.isPinching = false;
+          syncPinchBadge();
+          dom.resultModal.classList.add('hidden');
+          dom.resultModal.classList.remove('flex');
+          dom.startModal.classList.remove('hidden');
+        });
+
+        // Camera toggle button
+        dom.btnCamToggle.addEventListener('click', () => {
+          SoundEngine.ensureCtx();
+          if (state.cameraActive) {
+            HandTracker.stop();
+          } else {
+            HandTracker.start();
+          }
+        });
+
+        // Sound mute/unmute button
+        dom.btnSoundToggle.addEventListener('click', () => {
+          SoundEngine.muted = !SoundEngine.muted;
+          if (SoundEngine.muted) {
+            dom.soundToggleIcon.textContent = '🔇';
+            dom.soundToggleLabel.textContent = 'Mute';
+          } else {
+            dom.soundToggleIcon.textContent = '🔊';
+            dom.soundToggleLabel.textContent = 'Suara On';
+            SoundEngine.ensureCtx();
+            SoundEngine.playPinchTick();
+          }
+        });
+      }
+
+      /* ---------------------------------------------------------------------
+         7. MAIN LOOP
+         --------------------------------------------------------------------- */
+      let lastTime = performance.now();
+      const startTime = lastTime;
+
+      function tick(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        const elapsed = (now - startTime) / 1000;
+        lastTime = now;
+
+        if (state.markCooldown > 0) {
+          state.markCooldown = Math.max(0, state.markCooldown - dt);
+        }
+
+        if (state.phase === 'playing') {
+          state.timeLeft = Math.max(0, state.timeLeft - dt);
+          syncHud();
+          if (state.timeLeft <= 0) {
+            finishRound();
+          }
+        }
+
+        GardenWorld.update(dt, elapsed);
+        GardenWorld.draw(elapsed);
+
+        requestAnimationFrame(tick);
+      }
+
+      window.addEventListener('load', () => {
+        GardenWorld.init();
+        syncHud();
+        syncPinchBadge();
+        bindEvents();
+        requestAnimationFrame(tick);
+      });
+    })();
+  </script>
+</body>
+</html>
